@@ -19,6 +19,7 @@ import io.netty.handler.codec.http.HttpConstants;
 import org.junit.Assert;
 import org.junit.Test;
 
+import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 
@@ -56,5 +57,63 @@ public class MemoryFileUploadTest {
         } catch (IllegalArgumentException expected) {
             assertTrue(expected.getMessage(), expected.getMessage().contains("Illegal filename character"));
         }
+    }
+
+    @Test
+    public void contentTypeCannotContainIllegalCharacters() {
+        for (byte illegal : new byte[] {
+                0x00, HttpConstants.CR, HttpConstants.LF, 0x19, HttpConstants.DEL }) {
+            assertIllegalContentType(((char) illegal) + "text/plain");
+            assertIllegalContentType("text/plain" + ((char) illegal) + " charset=\"us-ascii\"");
+            assertIllegalContentType("text/plain" + ((char) illegal));
+        }
+    }
+
+    @Test
+    public void contentTypeCannotStartWithSpaceOrTabCharacter() {
+        assertIllegalContentType(" text/plain");
+        assertIllegalContentType("\ttext/plain");
+    }
+
+    private static void assertIllegalContentType(String contentType) {
+        assertRejectedContentType(contentType, "Illegal Content-Type character");
+    }
+
+    @Test
+    public void contentTypeCannotHaveMalformedGrammar() {
+        for (String contentType : new String[] {
+                "",
+                "text",
+                "text;plain",
+                "text;plain/octet-stream",
+                "text; charset=\"utf/8\"; charset=us-ascii",
+                "text/",
+                "text/;",
+                "/plain" }) {
+            assertRejectedContentType(contentType, "Malformed content type value");
+        }
+    }
+
+    private static void assertRejectedContentType(String contentType, String message) {
+        try {
+            new MemoryFileUpload("f", "f.txt", contentType, null, null, 0);
+            fail("Expected IllegalArgumentException for: " + contentType);
+        } catch (IllegalArgumentException e) {
+            assertTrue(e.getMessage(), e.getMessage().contains(message));
+        }
+    }
+
+    @Test
+    public void contentTypeAllowsWhitespaceQuotesAndObsText() {
+        assertValidContentType("text/plain; charset=\"us-ascii\"");
+        assertValidContentType("text/plain;\tcharset=us-ascii");
+        assertValidContentType("text/plain; name=\"\u00e9\"");
+        assertValidContentType("t/p;");
+        assertValidContentType("t/p; ");
+        assertValidContentType("t/p");
+    }
+
+    private static void assertValidContentType(String contentType) {
+        assertEquals(contentType, new MemoryFileUpload("f", "f.txt", contentType, null, null, 0).getContentType());
     }
 }
